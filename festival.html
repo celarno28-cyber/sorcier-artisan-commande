@@ -124,6 +124,11 @@
     .merci p { color: var(--soft); line-height: 1.45; }
     .merci a { color: var(--brass); }
     @media (max-width: 360px) { .row2 { grid-template-columns: 1fr; } }
+    /* Aperçu de la gravure sur bois */
+    .apercu { margin-top: 10px; background: radial-gradient(circle at 50% 30%, #3a2a18, #120d07); border: 1px solid var(--brass-dark);
+              border-radius: 8px; padding: 8px 8px 6px; text-align: center; }
+    .apercu canvas { width: 100%; height: auto; display: block; }
+    .apercu-legende { font-size: 13px; font-style: italic; color: #b7a67f; line-height: 1.3; margin-top: 2px; }
   </style>
 </head>
 <body>
@@ -190,6 +195,7 @@
     </div>
   </div>
   <script src="config.js"></script>
+  <script src="apercu.js"></script>
   <script>
     // L'adresse du script Google est dans le fichier config.js (variable ENVOI_URL)
     var MAX_MODELES = 20;
@@ -292,14 +298,17 @@
         var ta = document.createElement('textarea');
         ta.maxLength = 200; ta.placeholder = 'Ex. : Mamie, je t’aime'; ta.value = ph.texte;
         ta.setAttribute('aria-label', 'Texte à graver pour ' + etiquette(p, i));
+        var apercu = window.ApercuGravure ? ApercuGravure.creer(p.id, ph.imgs, ph.texte) : null;
         ta.addEventListener('input', function () {
           ph.texte = ta.value;
+          if (apercu) apercu.majTexte(ta.value);
           if (ph.texte.trim()) { ph.err = false; u.classList.remove('vide-err'); verifierProduit(p); }
         });
         zone.appendChild(ou); zone.appendChild(ta);
         corps.appendChild(zone);
 
         u.appendChild(corps);
+        if (apercu) u.appendChild(apercu);
         p.slotsEl.appendChild(u);
       });
     }
