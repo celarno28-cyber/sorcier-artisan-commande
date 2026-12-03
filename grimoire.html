@@ -312,6 +312,7 @@
           '<br>Commandes jusqu\'au <b>' + ASSO.dateTexte() + '</b>' +
           (associationsActives(C).length ? ' · <a href="#" id="changerQui">changer</a>' : '') +
           (ASSO.paiement ? '<span class="alerte">⚠️ Après l\'envoi, réglez votre commande sur <b>' + echap(ASSO.paiementNom || 'HelloAsso') + '</b> (lien affiché à la fin) : sans paiement, elle ne pourra pas être réalisée.</span>'
+            : ASSO.paiementSumup ? '<span class="alerte">💳 Règlement par carte avec <b>SumUp</b> (carte, Apple Pay, Google Pay) : le lien de paiement s\'affiche juste après la commande et vous est aussi envoyé par e-mail.</span>'
             : ASSO.paiementManuel ? '<span class="alerte">💳 Règlement par carte : vous recevrez un lien de paiement <b>' + echap(ASSO.paiementManuel) + '</b> par e-mail.</span>' : '');
         var ch = document.getElementById('changerQui');
         if (ch) ch.addEventListener('click', function (e) { e.preventDefault(); montrerQui(); });
@@ -516,6 +517,11 @@
               ? '<div class="payer"><p>⚠️ <b>Dernière étape obligatoire :</b> réglez vos ' + n + ' ' + pluriel(n) + ' (<b>' + prixTotal(n) + ' €</b>) sur ' + nomPaie + '. ' +
                 'Sans paiement, votre commande ne pourra pas être réalisée.</p>' +
                 '<a class="btn-payer" href="' + ASSO.paiement + '" target="_blank" rel="noopener">Payer ma commande sur ' + nomPaie + '</a></div>'
+              : (ASSO && res.paiementUrl)
+              ? '<div class="payer"><p>💳 <b>Dernière étape :</b> réglez vos ' + n + ' ' + pluriel(n) + ' (<b>' + prixTotal(n) + ' €</b>) par carte avec SumUp. ' +
+                'Votre commande sera préparée dès réception du paiement.</p>' +
+                '<a class="btn-payer" href="' + res.paiementUrl + '" target="_blank" rel="noopener">Payer ' + prixTotal(n) + ' € par carte</a>' +
+                '<p style="font-size:14px;margin-top:8px">Le lien est aussi dans votre e-mail de confirmation, si vous préférez payer plus tard.</p></div>'
               : (ASSO && ASSO.paiementManuel)
               ? '<div class="payer"><p>💳 <b>Paiement :</b> vous allez recevoir par e-mail un lien de paiement ' + echap(ASSO.paiementManuel) +
                 ' de <b>' + prixTotal(n) + ' €</b> pour régler par carte. Votre commande sera préparée dès réception du paiement.</p></div>'

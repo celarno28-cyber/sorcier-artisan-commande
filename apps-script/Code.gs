@@ -1,5 +1,5 @@
 /**
- * CELARNO28 — Le Sorcier Artisan — Réception des commandes (v9)
+ * CELARNO28 — Le Sorcier Artisan — Réception des commandes (v10)
  * ==============================================================
  * Les formulaires (festival.html, livraison.html et grimoire.html) sont hébergés sur GitHub Pages.
  * Les commandes du « grimoire du moment » (boules de Noël) arrivent dans l'onglet Livraison.
@@ -79,7 +79,8 @@ var ASSOCIATIONS = {
     prixUne: 6, prixDeux: 10,
     reverseUne: 3, reverseDeux: 5,
     dateLimite: '2026-12-16',
-    paiementManuel: 'SumUp',    // pas de lien fixe : Arno envoie un lien de paiement SumUp au client
+    paiementSumup: true,        // lien de paiement SumUp créé automatiquement au montant de la commande
+    paiementManuel: 'SumUp',    // si SumUp n'est pas configuré : Arno envoie lui-même le lien au client
     livraisons: {
       marche: { texte: "Retrait au marché de Noël de l'école, vendredi 18 décembre", date: '2026-12-18' }
     }
@@ -87,7 +88,15 @@ var ASSOCIATIONS = {
 };
 // Un onglet par association (nom de l'onglet = nom de l'association), en plus de la ligne dans l'onglet Livraison
 var ENTETES_ONGLET_ASSO = ['Date', 'Parent', 'Téléphone', 'E-mail', 'Enfant', 'Classe', 'Boules (prénoms)', 'Nb boules',
-                           'Montant (€)', 'Reversé (€)', 'Livraison', 'Payé', 'Remis', 'Précisions'];
+                           'Montant (€)', 'Reversé (€)', 'Livraison', 'Payé', 'Remis', 'Précisions',
+                           'Lien de paiement', 'Réf paiement', 'Ids SumUp'];
+var COL_ASSO = { paye: 12, remis: 13, lien: 15, ref: 16, ids: 17 };
+
+// ================== SUMUP (paiement par carte) ==================
+// Clé API et code marchand à mettre dans : Apps Script ▸ Paramètres du projet (roue dentée) ▸ Propriétés du script
+//   SUMUP_API_KEY       = la clé API secrète (commence par sk_live_…)   ⚠ ne jamais la coller ailleurs
+//   SUMUP_MERCHANT_CODE = le code marchand (commence par M…)            facultatif : retrouvé tout seul sinon
+var SUMUP_API = 'https://api.sumup.com/v0.1';
 var ONGLET_ASSOS = 'Associations';
 
 // E-mail de confirmation envoyé au client
@@ -146,7 +155,8 @@ var ONGLETS = {
 // ================== WEB APP ==================
 
 function doGet(e) {
-  return jsonOut_({ ok: true, service: 'CELARNO28 commandes', version: 9 });
+  if (e && e.parameter && e.parameter.payer) return pagePaiement_(String(e.parameter.payer));
+  return jsonOut_({ ok: true, service: 'CELARNO28 commandes', version: 10, sumup: sumupPret_() });
 }
 
 function doPost(e) {
@@ -197,6 +207,16 @@ function enregistrerCommande_(data) {
   // E-mail de confirmation au client (un échec ici n'annule pas la commande)
   var mailOk = false;
   try {
+    if (c.refPaiement && sumupPret_()) {
+      c.lienPaiement = ScriptApp.getService().getUrl() + '?payer=' + c.refPaiement;
+      var co = creerCheckoutSumup_(c.refPaiement, c.total, descriptionPaiement_(c));
+      c.urlSumup = co.url;
+      noterCheckoutAsso_(c.asso, c.refPaiement, co.id);
+    }
+  } catch (err) {
+    console.error('Lien SumUp non créé : ' + err.message);
+  }
+  try {
     mailOk = envoyerConfirmation_(c, statut !== 'OK');
   } catch (err) {
     console.error('Confirmation client non envoyée : ' + err.message);
@@ -214,7 +234,8 @@ function enregistrerCommande_(data) {
 
   // La commande est enregistrée même si une photo a échoué : on prévient le client sans lui faire renvoyer
   return { success: true, total: c.total, devis: c.devis, photoKo: statut !== 'OK', mailOk: mailOk,
-           reverse: c.reverse || 0, assoMailOk: assoMailOk };
+           reverse: c.reverse || 0, assoMailOk: assoMailOk,
+           paiementUrl: c.urlSumup || '', lienPaiement: c.lienPaiement || '' };
 }
 
 /** Compatibilité avec les anciens formulaires (une seule photo + un format). */
@@ -338,6 +359,7 @@ function lireCommande_(d) {
                   pUne + ' € la boule' + (pDeux ? ', ' + pDeux + ' € les 2' : '') + ')');
   }
   c.nbBoules = nbBoules;
+  if (c.asso && c.asso.paiementSumup) c.refPaiement = 'CEL-' + Utilities.getUuid().replace(/-/g, '').substring(0, 10).toUpperCase();
   if (c.asso) {
     if (!nbBoules) throw new Error('Choisis au moins une boule.');
     c.reverse = Math.floor(nbBoules / 2) * c.asso.reverseDeux + (nbBoules % 2) * c.asso.reverseUne;
@@ -402,7 +424,12 @@ function envoyerConfirmation_(c, photoKo) {
       ? '<p style="font-size:16px;color:#a50e0e"><b>⚠️ Dernière étape obligatoire :</b> réglez votre commande sur ' + (c.asso.paiementNom || 'HelloAsso') + ', sinon elle ne pourra pas être réalisée.</p>' +
         '<p><a href="' + c.asso.paiement + '" style="display:inline-block;padding:10px 18px;background:#c9974b;color:#1a120b;border-radius:6px;text-decoration:none;font-weight:bold">Payer ma commande sur ' + (c.asso.paiementNom || 'HelloAsso') + '</a></p>'
       : '') +
-    (c.asso && !c.asso.paiement && c.asso.paiementManuel
+    (c.lienPaiement
+      ? '<p style="font-size:16px">💳 <b>Paiement par carte :</b> réglez vos <b>' + c.total + ' €</b> en ligne avec SumUp (carte, Apple Pay, Google Pay). ' +
+        'Votre commande sera préparée dès réception du paiement.</p>' +
+        '<p><a href="' + c.lienPaiement + '" style="display:inline-block;padding:10px 18px;background:#c9974b;color:#1a120b;border-radius:6px;text-decoration:none;font-weight:bold">Payer ' + c.total + ' € par carte</a></p>'
+      : '') +
+    (c.asso && !c.asso.paiement && !c.lienPaiement && c.asso.paiementManuel
       ? '<p style="font-size:16px">💳 <b>Paiement :</b> vous allez recevoir un lien de paiement ' + c.asso.paiementManuel +
         ' de <b>' + c.total + ' €</b> pour régler par carte. Votre commande sera préparée dès réception du paiement.</p>'
       : '') +
@@ -474,7 +501,8 @@ function envoyerAvisAsso_(c) {
     '<p style="margin-bottom:4px"><b>Commande</b></p><ul style="margin-top:0;padding-left:18px">' + lignes + '</ul>' +
     '<p>Montant de la commande : <b>' + c.total + ' €</b><br>' +
     '🏫 Reversé à l\'association pour cette commande : <b>' + c.reverse + ' €</b>' +
-    (c.asso.paiementManuel && !c.asso.paiement ? '<br>💳 Paiement : un lien ' + c.asso.paiementManuel + ' est envoyé au parent par Le Sorcier Artisan' : '') +
+    (c.lienPaiement ? '<br>💳 Paiement : le parent a reçu un lien de paiement SumUp (carte)'
+      : c.asso.paiementManuel && !c.asso.paiement ? '<br>💳 Paiement : un lien ' + c.asso.paiementManuel + ' est envoyé au parent par Le Sorcier Artisan' : '') +
     (cumul ? '<br>Total reversé à ce jour : <b>' + cumul.reverse + ' €</b> pour ' + cumul.commandes + ' commande(s)' : '') + '</p>' +
     (c.precisions ? '<p>Précisions du parent : <i>' + echapper_(c.precisions) + '</i></p>' : '') +
     '<p>Merci pour ce partenariat !<br><b>Arno – Le Sorcier Artisan</b> · ' + TELEPHONE_CONTACT + '</p>' +
@@ -536,9 +564,152 @@ function preparerOngletAssos_(ss) {
   sh.getRange(2, 3, n, 6).setHorizontalAlignment('center');
 }
 
+/** Vrai si la clé API SumUp est enregistrée dans les propriétés du script. */
+function sumupPret_() {
+  return !!PropertiesService.getScriptProperties().getProperty('SUMUP_API_KEY');
+}
+
+function sumupFetch_(methode, chemin, corps) {
+  var key = PropertiesService.getScriptProperties().getProperty('SUMUP_API_KEY');
+  if (!key) throw new Error('clé API SumUp absente (propriété SUMUP_API_KEY)');
+  var opt = { method: methode, headers: { Authorization: 'Bearer ' + key }, muteHttpExceptions: true };
+  if (corps) { opt.contentType = 'application/json'; opt.payload = JSON.stringify(corps); }
+  var rep = UrlFetchApp.fetch(SUMUP_API + chemin, opt);
+  var code = rep.getResponseCode(), txt = rep.getContentText();
+  if (code >= 300) throw new Error('SumUp ' + code + ' : ' + txt.substring(0, 200));
+  return txt ? JSON.parse(txt) : {};
+}
+
+/** Code marchand : propriété SUMUP_MERCHANT_CODE, sinon demandé à SumUp une fois puis mémorisé. */
+function codeMarchand_() {
+  var props = PropertiesService.getScriptProperties();
+  var code = props.getProperty('SUMUP_MERCHANT_CODE');
+  if (code) return code;
+  var me = sumupFetch_('get', '/me');
+  code = (me.merchant_profile && me.merchant_profile.merchant_code) || me.merchant_code || '';
+  if (!code) throw new Error('code marchand SumUp introuvable : ajoutez la propriété SUMUP_MERCHANT_CODE');
+  props.setProperty('SUMUP_MERCHANT_CODE', code);
+  return code;
+}
+
+/** Crée une page de paiement SumUp (valable 30 minutes) et renvoie {id, url}. */
+function creerCheckoutSumup_(ref, montant, description) {
+  var co = sumupFetch_('post', '/checkouts', {
+    checkout_reference: ref + '-' + new Date().getTime().toString(36),
+    amount: Math.round(Number(montant) * 100) / 100,
+    currency: 'EUR',
+    merchant_code: codeMarchand_(),
+    description: String(description).substring(0, 250),
+    redirect_url: 'https://www.celarno28.fr',
+    hosted_checkout: { enabled: true }
+  });
+  if (!co.hosted_checkout_url) throw new Error('SumUp n\'a pas renvoyé de lien de paiement');
+  return { id: co.id, url: co.hosted_checkout_url };
+}
+
+function descriptionPaiement_(c) {
+  return 'Boules de Noël' + (c.asso ? ' – ' + c.asso.nom : '') + ' – ' + c.prenom + ' ' + c.nom + (c.enfant ? ' (' + c.enfant + ')' : '');
+}
+
+/** Retrouve la ligne d'une commande par sa référence de paiement, dans les onglets des associations. */
+function trouverParRef_(ref) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ids = Object.keys(ASSOCIATIONS);
+  for (var i = 0; i < ids.length; i++) {
+    var a = ASSOCIATIONS[ids[i]];
+    var sh = ss.getSheetByName(a.nom.substring(0, 90));
+    if (!sh || sh.getLastRow() < 2) continue;
+    var refs = sh.getRange(2, COL_ASSO.ref, sh.getLastRow() - 1, 1).getValues();
+    for (var r = 0; r < refs.length; r++) {
+      if (refs[r][0] === ref) return { asso: a, sh: sh, ligne: r + 2 };
+    }
+  }
+  return null;
+}
+
+function noterCheckoutAsso_(a, ref, id) {
+  var t = trouverParRef_(ref);
+  if (!t) return;
+  var cell = t.sh.getRange(t.ligne, COL_ASSO.ids);
+  var v = String(cell.getValue() || '');
+  cell.setValue(v ? v + ',' + id : id);
+}
+
+/** Vrai si l'une des pages de paiement de cette commande a été réglée. */
+function commandePayee_(idsTexte) {
+  var ids = String(idsTexte || '').split(',').filter(String);
+  for (var i = ids.length - 1; i >= 0; i--) {
+    try {
+      var co = sumupFetch_('get', '/checkouts/' + encodeURIComponent(ids[i]));
+      if (co.status === 'PAID') return true;
+    } catch (err) {
+      console.error('Checkout ' + ids[i] + ' : ' + err.message);
+    }
+  }
+  return false;
+}
+
+/** Page ouverte par le lien « Payer » : crée une page SumUp neuve au montant de la commande. */
+function pagePaiement_(ref) {
+  var t = trouverParRef_(ref);
+  var html;
+  function page(corps) {
+    return HtmlService.createHtmlOutput(
+      '<div style="font-family:Georgia,serif;max-width:480px;margin:40px auto;padding:24px;text-align:center;color:#2a1f14;' +
+      'background:#fbf6ea;border:2px solid #c9974b;border-radius:12px"><h2 style="color:#8a6a2f">Le Sorcier Artisan</h2>' + corps +
+      '<p style="color:#888;font-size:13px;margin-top:24px">Une question ? ' + TELEPHONE_CONTACT + '</p></div>')
+      .setTitle('Paiement – Le Sorcier Artisan').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  }
+  if (!t || !sumupPret_()) return page('<p>Ce lien de paiement n\'est pas valide. Contactez-nous au ' + TELEPHONE_CONTACT + '.</p>');
+  var v = t.sh.getRange(t.ligne, 1, 1, COL_ASSO.ids).getValues()[0];
+  var montant = Number(v[8]);
+  if (v[COL_ASSO.paye - 1] === true || commandePayee_(v[COL_ASSO.ids - 1])) {
+    t.sh.getRange(t.ligne, COL_ASSO.paye).setValue(true);
+    return page('<p style="font-size:18px">✅ Cette commande est déjà réglée. Merci !</p>');
+  }
+  try {
+    var co = creerCheckoutSumup_(ref, montant, 'Boules de Noël – ' + t.asso.nom + ' – ' + v[1] + ' (' + v[4] + ')');
+    noterCheckoutAsso_(t.asso, ref, co.id);
+    html = '<p>Commande de <b>' + echapper_(v[1]) + '</b> pour <b>' + echapper_(v[4]) + '</b> (' + echapper_(t.asso.nom) + ')</p>' +
+      '<p style="font-size:22px"><b>' + montant + ' €</b></p>' +
+      '<p><a href="' + co.url + '" target="_top" style="display:inline-block;padding:14px 26px;background:#c9974b;color:#1a120b;' +
+      'border-radius:8px;text-decoration:none;font-weight:bold;font-size:18px">Payer par carte avec SumUp</a></p>' +
+      '<p style="color:#666;font-size:13px">Carte bancaire, Apple Pay ou Google Pay. Paiement sécurisé par SumUp.</p>';
+  } catch (err) {
+    console.error('pagePaiement_ : ' + err.message);
+    html = '<p>Le paiement n\'est pas disponible pour le moment. Réessayez dans quelques minutes ou contactez-nous au ' + TELEPHONE_CONTACT + '.</p>';
+  }
+  return page(html);
+}
+
+/** Coche « Payé » pour les commandes réglées sur SumUp. Lancée chaque nuit (et à la main si besoin). */
+function verifierPaiementsSumup() {
+  if (!sumupPret_()) return 0;
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), n = 0;
+  Object.keys(ASSOCIATIONS).forEach(function (id) {
+    var sh = ss.getSheetByName(ASSOCIATIONS[id].nom.substring(0, 90));
+    if (!sh || sh.getLastRow() < 2) return;
+    var vals = sh.getRange(2, 1, sh.getLastRow() - 1, COL_ASSO.ids).getValues();
+    vals.forEach(function (v, i) {
+      if (v[COL_ASSO.paye - 1] === true || !v[COL_ASSO.ids - 1]) return;
+      if (commandePayee_(v[COL_ASSO.ids - 1])) { sh.getRange(i + 2, COL_ASSO.paye).setValue(true); n++; }
+    });
+  });
+  Logger.log(n + ' paiement(s) SumUp trouvé(s) et coché(s).');
+  return n;
+}
+
+/** Test : choisir "testerSumUp" puis Exécuter. Crée une page de paiement de 1 € (à ne pas payer) et l'affiche dans le journal. */
+function testerSumUp() {
+  if (!sumupPret_()) { Logger.log('Ajoutez d\'abord la propriété SUMUP_API_KEY (Paramètres du projet ▸ Propriétés du script).'); return; }
+  Logger.log('Code marchand : ' + codeMarchand_());
+  var co = creerCheckoutSumup_('TEST', 1, 'Test CELARNO28 – ne pas payer');
+  Logger.log('✅ SumUp fonctionne. Page de paiement de test (1 €, inutile de payer) : ' + co.url);
+}
+
 /** Onglet propre à une association : liste de distribution (une ligne par commande).
  *  Créé par installer ; à sa création, il est rempli avec les commandes déjà passées (lues dans l'onglet Livraison). */
-function preparerOngletDuneAsso_(ss, a) {
+function preparerOngletDuneAsso_(ss, a, sansRemplir) {
   var nomOnglet = a.nom.substring(0, 90);
   var sh = ss.getSheetByName(nomOnglet);
   var nouveau = !sh;
@@ -547,7 +718,7 @@ function preparerOngletDuneAsso_(ss, a) {
   sh.getRange(1, 1, 1, n).setValues([ENTETES_ONGLET_ASSO])
     .setFontWeight('bold').setBackground('#1b140d').setFontColor('#ecdfc4').setHorizontalAlignment('center').setWrap(true);
   sh.setFrozenRows(1);
-  [130, 150, 110, 190, 110, 70, 320, 80, 90, 90, 260, 60, 60, 220].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  [130, 150, 110, 190, 110, 70, 320, 80, 90, 90, 260, 60, 60, 220, 200, 120, 160].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
   var max = sh.getMaxRows();
   sh.getRange(2, 1, max - 1, 1).setNumberFormat('dd/mm/yyyy hh:mm');
   sh.getRange(2, 9, max - 1, 2).setNumberFormat('0 "€"');
@@ -555,7 +726,7 @@ function preparerOngletDuneAsso_(ss, a) {
   sh.getRange(2, 1, max - 1, n).setVerticalAlignment('middle');
   sh.getRange(2, 6, max - 1, 1).setHorizontalAlignment('center');
   sh.getRange(2, 8, max - 1, 6).setHorizontalAlignment('center');
-  if (nouveau) remplirOngletAsso_(ss, sh, a);
+  if (nouveau && !sansRemplir) remplirOngletAsso_(ss, sh, a);
 }
 
 /** Recopie dans l'onglet de l'association les commandes déjà enregistrées dans l'onglet Livraison. */
@@ -575,7 +746,7 @@ function remplirOngletAsso_(ss, sh, a) {
       var e = /enfant : (.*) \((.*)\) · (.*)$/.exec(l); if (e) { enfant = e[1]; classe = e[2]; livTxt = e[3]; }
     });
     lignes.push([v[0], v[conf.col.prenom - 1] + ' ' + v[conf.col.nom - 1], v[3], v[4], enfant, classe, boules, nb,
-                 v[conf.col.total - 1], v[conf.col.reverse - 1], livTxt, false, false, v[10]]);
+                 v[conf.col.total - 1], v[conf.col.reverse - 1], livTxt, false, false, v[10], '', '', '']);
   });
   if (!lignes.length) return;
   sh.getRange(2, 1, lignes.length, lignes[0].length).setValues(lignes);
@@ -586,10 +757,11 @@ function remplirOngletAsso_(ss, sh, a) {
 function ajouterLigneAsso_(c) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(c.asso.nom.substring(0, 90));
-  if (!sh) { preparerOngletDuneAsso_(ss, c.asso); sh = ss.getSheetByName(c.asso.nom.substring(0, 90)); }
+  if (!sh) { preparerOngletDuneAsso_(ss, c.asso, true); sh = ss.getSheetByName(c.asso.nom.substring(0, 90)); }
   var boules = c.lignes.filter(function (l) { return /^\d+× /.test(l); }).join('\n');
+  var lien = (c.refPaiement && sumupPret_()) ? ScriptApp.getService().getUrl() + '?payer=' + c.refPaiement : '';
   sh.appendRow([new Date(), c.prenom + ' ' + c.nom, "'" + c.telephone, c.email, c.enfant, c.classe, boules, c.nbBoules,
-                c.total, c.reverse, c.livraisonAsso.texte, false, false, c.precisions]);
+                c.total, c.reverse, c.livraisonAsso.texte, false, false, c.precisions, lien, c.refPaiement || '', '']);
   sh.getRange(sh.getLastRow(), 12, 1, 2).insertCheckboxes();
 }
 
@@ -715,6 +887,7 @@ function majJoursOnglet_(sh, conf, premiere, nombre) {
 
 /** Lancée chaque nuit : met à jour les jours restants de toutes les commandes. */
 function majJours() {
+  try { verifierPaiementsSumup(); } catch (err) { console.error('Vérification SumUp : ' + err.message); }
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   Object.keys(ONGLETS).forEach(function (type) {
     var sh = ss.getSheetByName(ONGLETS[type].nom);

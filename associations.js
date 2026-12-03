@@ -35,8 +35,8 @@ var ASSOCIATIONS = [
     prixUne: 6, prixDeux: 10,
     reverseUne: 3, reverseDeux: 5,
     dateLimite: '2026-12-16',
-    // Pas de lien fixe : Arno envoie un lien de paiement SumUp par e-mail
-    paiementManuel: 'SumUp',
+    paiementSumup: true,        // lien de paiement SumUp créé automatiquement (si la clé API est dans le script)
+    paiementManuel: 'SumUp',    // sinon : Arno envoie lui-même un lien SumUp
     livraisons: [
       { id: 'marche', texte: "Retrait au marché de Noël de l'école, vendredi 18 décembre", date: '2026-12-18' }
     ]
