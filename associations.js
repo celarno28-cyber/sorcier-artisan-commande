@@ -19,10 +19,26 @@ var ASSOCIATIONS = [
     reverseDeux: 5,                        // reversé pour un lot de 2
     dateLimite: '2026-12-16',              // dernier jour de commande (inclus)
     paiement: 'https://www.helloasso.com/associations/bouge-nos-ecoles/boutiques/vente-de-boule-de-noel', // règlement obligatoire sur HelloAsso
+    paiementNom: 'HelloAsso',
     // Modes de livraison proposés aux familles. « jusquau » : dernier jour où le choix est proposé.
     livraisons: [
       { id: 'marche', texte: 'Retrait au marché de Noël, samedi 5 décembre, à la salle des fêtes de Bazoches-en-Dunois (commande réglée avant le 4 décembre)', date: '2026-12-05', jusquau: '2026-12-03' },
       { id: 'ecole',  texte: 'Retrait au périscolaire les 17 et 18 décembre, en venant chercher vos enfants', date: '2026-12-17' }
+    ]
+  },
+  {
+    id: 'apel-janville',
+    nom: 'APEL Notre-Dame – Janville',
+    description: "Association des parents d'élèves de l'école Notre-Dame",
+    emoji: '🏫',
+    collection: 'Boules de Noël',
+    prixUne: 6, prixDeux: 10,
+    reverseUne: 3, reverseDeux: 5,
+    dateLimite: '2026-12-16',
+    // Pas de lien fixe : Arno envoie un lien de paiement SumUp par e-mail
+    paiementManuel: 'SumUp',
+    livraisons: [
+      { id: 'marche', texte: "Retrait au marché de Noël de l'école, vendredi 18 décembre", date: '2026-12-18' }
     ]
   }
 ];

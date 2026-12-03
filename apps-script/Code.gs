@@ -67,12 +67,27 @@ var ASSOCIATIONS = {
     reverseUne: 3, reverseDeux: 5,
     dateLimite: '2026-12-16',
     paiement: 'https://www.helloasso.com/associations/bouge-nos-ecoles/boutiques/vente-de-boule-de-noel',
+    paiementNom: 'HelloAsso',
     livraisons: {
       marche: { texte: 'Retrait au marché de Noël, samedi 5 décembre, salle des fêtes de Bazoches-en-Dunois (commande réglée avant le 4 décembre)', date: '2026-12-05', jusquau: '2026-12-03' },
       ecole:  { texte: 'Retrait au périscolaire les 17 et 18 décembre, en venant chercher vos enfants', date: '2026-12-17' }
     }
+  },
+  'apel-janville': {
+    nom: 'APEL Notre-Dame – Janville',
+    email: 'apel.janville.notredame@gmail.com',
+    prixUne: 6, prixDeux: 10,
+    reverseUne: 3, reverseDeux: 5,
+    dateLimite: '2026-12-16',
+    paiementManuel: 'SumUp',    // pas de lien fixe : Arno envoie un lien de paiement SumUp au client
+    livraisons: {
+      marche: { texte: "Retrait au marché de Noël de l'école, vendredi 18 décembre", date: '2026-12-18' }
+    }
   }
 };
+// Un onglet par association (nom de l'onglet = nom de l'association), en plus de la ligne dans l'onglet Livraison
+var ENTETES_ONGLET_ASSO = ['Date', 'Parent', 'Téléphone', 'E-mail', 'Enfant', 'Classe', 'Boules (prénoms)', 'Nb boules',
+                           'Montant (€)', 'Reversé (€)', 'Livraison', 'Payé', 'Remis', 'Précisions'];
 var ONGLET_ASSOS = 'Associations';
 
 // E-mail de confirmation envoyé au client
@@ -131,7 +146,7 @@ var ONGLETS = {
 // ================== WEB APP ==================
 
 function doGet(e) {
-  return jsonOut_({ ok: true, service: 'CELARNO28 commandes', version: 8 });
+  return jsonOut_({ ok: true, service: 'CELARNO28 commandes', version: 9 });
 }
 
 function doPost(e) {
@@ -322,6 +337,7 @@ function lireCommande_(d) {
     c.lignes.push('🎄 ' + nbBoules + ' boule(s) de Noël = ' + prixBoules + ' € (' +
                   pUne + ' € la boule' + (pDeux ? ', ' + pDeux + ' € les 2' : '') + ')');
   }
+  c.nbBoules = nbBoules;
   if (c.asso) {
     if (!nbBoules) throw new Error('Choisis au moins une boule.');
     c.reverse = Math.floor(nbBoules / 2) * c.asso.reverseDeux + (nbBoules % 2) * c.asso.reverseUne;
@@ -383,8 +399,12 @@ function envoyerConfirmation_(c, photoKo) {
              (c.type === 'livraison' && !c.asso ? ' <span style="color:#555">(frais d\'envoi compris)</span>' : '') + '</p>' : '') +
     (c.asso ? '<p style="font-size:16px">🏫 Dont <b>' + c.reverse + ' €</b> reversés à <b>' + echapper_(c.asso.nom) + '</b>. Merci pour l\'école !</p>' : '') +
     (c.asso && c.asso.paiement
-      ? '<p style="font-size:16px;color:#a50e0e"><b>⚠️ Dernière étape obligatoire :</b> réglez votre commande sur HelloAsso, sinon elle ne pourra pas être réalisée.</p>' +
-        '<p><a href="' + c.asso.paiement + '" style="display:inline-block;padding:10px 18px;background:#c9974b;color:#1a120b;border-radius:6px;text-decoration:none;font-weight:bold">Payer ma commande sur HelloAsso</a></p>'
+      ? '<p style="font-size:16px;color:#a50e0e"><b>⚠️ Dernière étape obligatoire :</b> réglez votre commande sur ' + (c.asso.paiementNom || 'HelloAsso') + ', sinon elle ne pourra pas être réalisée.</p>' +
+        '<p><a href="' + c.asso.paiement + '" style="display:inline-block;padding:10px 18px;background:#c9974b;color:#1a120b;border-radius:6px;text-decoration:none;font-weight:bold">Payer ma commande sur ' + (c.asso.paiementNom || 'HelloAsso') + '</a></p>'
+      : '') +
+    (c.asso && !c.asso.paiement && c.asso.paiementManuel
+      ? '<p style="font-size:16px">💳 <b>Paiement :</b> vous allez recevoir un lien de paiement ' + c.asso.paiementManuel +
+        ' de <b>' + c.total + ' €</b> pour régler par carte. Votre commande sera préparée dès réception du paiement.</p>'
       : '') +
     (c.photos.length ? '<p>📷 ' + c.photos.length + ' photo' + (c.photos.length > 1 ? 's reçues' : ' reçue') + '.</p>' : '') +
     (photoKo ? '<p style="color:#a50e0e"><b>Attention :</b> une photo n\'a pas pu être enregistrée, je vous recontacte pour la récupérer.</p>' : '') +
@@ -454,6 +474,7 @@ function envoyerAvisAsso_(c) {
     '<p style="margin-bottom:4px"><b>Commande</b></p><ul style="margin-top:0;padding-left:18px">' + lignes + '</ul>' +
     '<p>Montant de la commande : <b>' + c.total + ' €</b><br>' +
     '🏫 Reversé à l\'association pour cette commande : <b>' + c.reverse + ' €</b>' +
+    (c.asso.paiementManuel && !c.asso.paiement ? '<br>💳 Paiement : un lien ' + c.asso.paiementManuel + ' est envoyé au parent par Le Sorcier Artisan' : '') +
     (cumul ? '<br>Total reversé à ce jour : <b>' + cumul.reverse + ' €</b> pour ' + cumul.commandes + ' commande(s)' : '') + '</p>' +
     (c.precisions ? '<p>Précisions du parent : <i>' + echapper_(c.precisions) + '</i></p>' : '') +
     '<p>Merci pour ce partenariat !<br><b>Arno – Le Sorcier Artisan</b> · ' + TELEPHONE_CONTACT + '</p>' +
@@ -515,6 +536,63 @@ function preparerOngletAssos_(ss) {
   sh.getRange(2, 3, n, 6).setHorizontalAlignment('center');
 }
 
+/** Onglet propre à une association : liste de distribution (une ligne par commande).
+ *  Créé par installer ; à sa création, il est rempli avec les commandes déjà passées (lues dans l'onglet Livraison). */
+function preparerOngletDuneAsso_(ss, a) {
+  var nomOnglet = a.nom.substring(0, 90);
+  var sh = ss.getSheetByName(nomOnglet);
+  var nouveau = !sh;
+  if (nouveau) sh = ss.insertSheet(nomOnglet);
+  var n = ENTETES_ONGLET_ASSO.length;
+  sh.getRange(1, 1, 1, n).setValues([ENTETES_ONGLET_ASSO])
+    .setFontWeight('bold').setBackground('#1b140d').setFontColor('#ecdfc4').setHorizontalAlignment('center').setWrap(true);
+  sh.setFrozenRows(1);
+  [130, 150, 110, 190, 110, 70, 320, 80, 90, 90, 260, 60, 60, 220].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  var max = sh.getMaxRows();
+  sh.getRange(2, 1, max - 1, 1).setNumberFormat('dd/mm/yyyy hh:mm');
+  sh.getRange(2, 9, max - 1, 2).setNumberFormat('0 "€"');
+  sh.getRange(2, 7, max - 1, 1).setWrap(true);
+  sh.getRange(2, 1, max - 1, n).setVerticalAlignment('middle');
+  sh.getRange(2, 6, max - 1, 1).setHorizontalAlignment('center');
+  sh.getRange(2, 8, max - 1, 6).setHorizontalAlignment('center');
+  if (nouveau) remplirOngletAsso_(ss, sh, a);
+}
+
+/** Recopie dans l'onglet de l'association les commandes déjà enregistrées dans l'onglet Livraison. */
+function remplirOngletAsso_(ss, sh, a) {
+  var conf = ONGLETS.livraison;
+  var liv = ss.getSheetByName(conf.nom);
+  if (!liv || liv.getLastRow() < 2 || liv.getLastColumn() < conf.col.reverse) return;
+  var vals = liv.getRange(2, 1, liv.getLastRow() - 1, conf.col.reverse).getValues();
+  var lignes = [];
+  vals.forEach(function (v) {
+    if (v[conf.col.asso - 1] !== a.nom) return;
+    var cmd = String(v[conf.col.commande - 1] || '').split('\n');
+    var boules = cmd.filter(function (l) { return /^\d+× /.test(l); }).join('\n');
+    var nb = 0, enfant = '', classe = '', livTxt = '';
+    cmd.forEach(function (l) {
+      var m = /^🎄 (\d+) boule/.exec(l); if (m) nb = Number(m[1]);
+      var e = /enfant : (.*) \((.*)\) · (.*)$/.exec(l); if (e) { enfant = e[1]; classe = e[2]; livTxt = e[3]; }
+    });
+    lignes.push([v[0], v[conf.col.prenom - 1] + ' ' + v[conf.col.nom - 1], v[3], v[4], enfant, classe, boules, nb,
+                 v[conf.col.total - 1], v[conf.col.reverse - 1], livTxt, false, false, v[10]]);
+  });
+  if (!lignes.length) return;
+  sh.getRange(2, 1, lignes.length, lignes[0].length).setValues(lignes);
+  sh.getRange(2, 12, lignes.length, 2).insertCheckboxes();
+}
+
+/** Ajoute la commande dans l'onglet de son association (créé s'il manque). */
+function ajouterLigneAsso_(c) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(c.asso.nom.substring(0, 90));
+  if (!sh) { preparerOngletDuneAsso_(ss, c.asso); sh = ss.getSheetByName(c.asso.nom.substring(0, 90)); }
+  var boules = c.lignes.filter(function (l) { return /^\d+× /.test(l); }).join('\n');
+  sh.appendRow([new Date(), c.prenom + ' ' + c.nom, "'" + c.telephone, c.email, c.enfant, c.classe, boules, c.nbBoules,
+                c.total, c.reverse, c.livraisonAsso.texte, false, false, c.precisions]);
+  sh.getRange(sh.getLastRow(), 12, 1, 2).insertCheckboxes();
+}
+
 /** Pour l'e-mail du matin : une ligne par association qui a des commandes. */
 function blocAssos_() {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ONGLET_ASSOS);
@@ -574,6 +652,13 @@ function ecrireLigne_(c, liens, statut) {
     sh.appendRow(ligne);
     var r = sh.getLastRow();
     sh.getRange(r, conf.col.repondu).insertCheckboxes();
+    if (c.asso) {
+      try {
+        ajouterLigneAsso_(c);
+      } catch (err) {
+        console.error('Onglet association non mis à jour : ' + err.message);
+      }
+    }
     if (liens.length) {
       sh.getRange(r, conf.col.photos).setRichTextValue(lienPhotos_(liens, c.photos));
     }
@@ -882,6 +967,7 @@ function installer() {
   });
 
   preparerOngletAssos_(ss);
+  Object.keys(ASSOCIATIONS).forEach(function (id) { preparerOngletDuneAsso_(ss, ASSOCIATIONS[id]); });
 
   // Rappels automatiques (on supprime les anciens pour éviter les doublons)
   ScriptApp.getProjectTriggers().forEach(function (t) {
